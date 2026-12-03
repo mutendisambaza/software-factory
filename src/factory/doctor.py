@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,17 @@ class CheckItem:
     ok: bool
     detail: str
     warn_only: bool = False
+
+
+def _origin_repo(clone: Path) -> str:
+    url = subprocess.run(
+        ["git", "-C", str(clone), "remote", "get-url", "origin"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    match = re.search(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/?$", url)
+    return match.group(1) if match else url
 
 
 def run_doctor(home: Path | None = None) -> list[CheckItem]:
@@ -89,10 +101,20 @@ def run_doctor(home: Path | None = None) -> list[CheckItem]:
                 for r in repos
                 if r.local_clone and not r.local_clone.exists()
             ]
+            wrong_origins = []
+            for r in repos:
+                if r.local_clone and r.local_clone.exists():
+                    origin = _origin_repo(r.local_clone)
+                    if origin.lower() != r.name.lower():
+                        wrong_origins.append(
+                            f"{r.name}: origin is {origin or '(none)'}, config says {r.name}"
+                        )
             if missing_clones:
                 checks.append(
                     CheckItem("repos", False, f"missing local_clone: {', '.join(missing_clones)}")
                 )
+            elif wrong_origins:
+                checks.append(CheckItem("repos", False, "; ".join(wrong_origins)))
             else:
                 checks.append(
                     CheckItem(
