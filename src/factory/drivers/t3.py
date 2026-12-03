@@ -159,10 +159,12 @@ class T3Driver(BaseDriver):
             *self._model_flags(model),
             "--wait",
             "--json",
+            target,
+            "-",
         ]
         if output_schema_path is not None:
-            args.extend(["--output-schema", str(output_schema_path)])
-        args.extend([target, "-"])
+            schema_text = output_schema_path.read_text(encoding="utf-8")
+            prompt += f"\n\nReply with a single JSON object matching this JSON Schema:\n{schema_text}"
 
         res = self._run(args, stdin_text=prompt)
         return _extract_one_shot_output(res.stdout)
