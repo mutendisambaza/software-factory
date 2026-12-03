@@ -47,6 +47,31 @@ class TestSchedulerAndDrivers(unittest.TestCase):
         self.assertEqual(_extract_thread_id('{"threadId":"thr_123"}'), "thr_123")
         self.assertEqual(_extract_one_shot_output('{"output":{"verdict":"clean"}}'), '{"verdict": "clean"}')
 
+    def test_t3_one_shot_puts_schema_in_prompt_not_argv(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_t3 = Path(tmp) / "t3"
+            fake_t3.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/argv"\n'
+                'cat > "$(dirname "$0")/stdin"\necho \'{"output":"ok"}\'\n'
+            )
+            fake_t3.chmod(0o755)
+            schema = Path(tmp) / "schema.json"
+            schema.write_text('{"required": ["verdict"]}')
+
+            out = T3Driver(FactoryConfig(), t3_bin=str(fake_t3)).run_one_shot(
+                cwd=Path(tmp),
+                prompt="review this",
+                model=ModelConfig(model="m"),
+                title="t",
+                output_schema_path=schema,
+            )
+
+            self.assertEqual(out, "ok")
+            self.assertNotIn("--output-schema", (Path(tmp) / "argv").read_text().splitlines())
+            stdin = (Path(tmp) / "stdin").read_text()
+            self.assertTrue(stdin.startswith("review this"))
+            self.assertIn('{"required": ["verdict"]}', stdin)
+
     def test_command_driver_one_shot(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = FactoryConfig(
